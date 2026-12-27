@@ -2514,11 +2514,11 @@ async def process_buy_worker(queues: Queues, http: HttpPool, db: Database,
 async def _pump_subscribe(ws, url: str = "") -> bool:
     """إرسال طلب الاشتراك والتحقق من وصول تأكيد."""
     try:
-        await ws.send(json.dumps({"method": "subscribeAllTrades"}))
+        await ws.send(json.dumps({"method": "subscribeNewToken"}))
         logger.info("[Pump] 📤 Subscription request sent")
         # outgoing frame
         pump_monitor.raw_logger.debug(
-            f"[FRAME OUT] subscribeAllTrades → {url}"
+            f"[FRAME OUT] subscribeNewToken → {url}"
         )
         return True
     except Exception as e:
@@ -2534,9 +2534,6 @@ async def _pump_heartbeat(ws, ws_state: WSConnectionState, state: BotState):
     - إذا مرّت 45 ثانية بدون رسائل → يُغلق الاتصال لإجبار reconnect
     - يُعيد الـ subscription كل 30 ثانية للتأكد
     """
-    resubscribe_interval = 30
-    last_resub = time.time()
-
     while True:
         await asyncio.sleep(WS_PUMP_HEARTBEAT)
         try:
@@ -2578,15 +2575,8 @@ async def _pump_heartbeat(ws, ws_state: WSConnectionState, state: BotState):
                 await ws.close(code=1001, reason="feed_silence")
                 break
 
-            # ── subscription ──────────────────
-            if now - last_resub >= resubscribe_interval:
-                try:
-                    await ws.send(json.dumps({"method": "subscribeAllTrades"}))
-                    last_resub = now
-                    logger.debug("[Pump] 🔄 Re-subscribed (periodic heartbeat)")
-                except Exception as e:
-                    logger.warning(f"[Pump] Re-subscribe failed: {e}")
-                    break
+            # PumpPortal subscriptions are sent once after connect.
+            # Do not resend them periodically on the same socket.
 
         except asyncio.CancelledError:
             break
